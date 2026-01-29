@@ -2,17 +2,19 @@
 import { GoogleGenAI, GenerateContentResponse } from "@google/genai";
 import { Message } from "../types";
 
-const API_KEY = process.env.API_KEY || '';
+// Always rely on process.env.API_KEY for the API key as per guidelines
 
 export const generateAIResponse = async (
   history: Message[],
   onChunk?: (text: string) => void
 ): Promise<string> => {
-  if (!API_KEY) {
+  // Ensure the API key is available
+  if (!process.env.API_KEY) {
     throw new Error("API Key is missing. Please ensure it is provided in the environment.");
   }
 
-  const ai = new GoogleGenAI({ apiKey: API_KEY });
+  // Initialize client with named parameter apiKey and ensure a new instance is created for the request
+  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
   
   // Format history for Gemini
   // System instruction to define the "Qinggu" persona
@@ -30,20 +32,23 @@ export const generateAIResponse = async (
   }));
 
   try {
+    // Using gemini-3-flash-preview for high responsiveness in chat
     const stream = await ai.models.generateContentStream({
       model: 'gemini-3-flash-preview',
-      contents: contents as any, // Cast for simplified usage in this context
+      contents: contents as any,
       config: {
         systemInstruction,
         temperature: 0.7,
         topP: 0.95,
         topK: 40,
-        thinkingConfig: { thinkingBudget: 0 } // Flash doesn't need high budget for chat
+        // Disable thinking budget for chat latency optimization
+        thinkingConfig: { thinkingBudget: 0 }
       },
     });
 
     let fullText = "";
     for await (const chunk of stream) {
+      // Access the .text property directly from GenerateContentResponse (do not use text() method)
       const chunkText = (chunk as GenerateContentResponse).text || "";
       fullText += chunkText;
       if (onChunk) onChunk(chunkText);

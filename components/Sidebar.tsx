@@ -24,13 +24,11 @@ const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   return (
     <>
-      {/* 遮罩层 */}
       <div 
         className={`fixed inset-0 bg-black/60 z-40 transition-opacity duration-300 md:hidden ${isOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
         onClick={onClose}
       />
       
-      {/* 侧边抽屉 */}
       <div className={`fixed inset-y-0 left-0 z-50 w-[280px] bg-[#0d1324] border-r border-white/5 transform transition-transform duration-300 ease-out flex flex-col ${isOpen ? 'translate-x-0' : '-translate-x-full'} md:relative md:translate-x-0`}>
         <div className="p-5 safe-area-top">
           <button 
@@ -42,7 +40,7 @@ const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto chat-scrollbar px-4 space-y-2">
+        <div className="flex-1 overflow-y-auto no-scrollbar px-4 space-y-2">
           <div className="text-[10px] font-bold text-slate-500 px-2 py-3 uppercase tracking-[0.2em]">对话历史</div>
           {sessions.map((session) => (
             <div
@@ -66,7 +64,7 @@ const Sidebar: React.FC<SidebarProps> = ({
           ))}
           {sessions.length === 0 && (
             <div className="py-20 text-center opacity-30">
-              <p className="text-xs">虚席以待</p>
+              <p className="text-xs">暂无对话记录</p>
             </div>
           )}
         </div>
@@ -78,7 +76,7 @@ const Sidebar: React.FC<SidebarProps> = ({
             </div>
             <div className="flex flex-col">
               <span className="text-xs font-bold text-slate-200">倾谷 Qinggu</span>
-              <span className="text-[9px] text-slate-500 font-bold tracking-widest uppercase">Mobile v1.5.0</span>
+              <span className="text-[9px] text-slate-500 font-bold tracking-widest uppercase">Mobile v1.4.0</span>
             </div>
           </div>
         </div>

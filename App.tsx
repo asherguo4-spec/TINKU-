@@ -3,20 +3,19 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Sidebar from './components/Sidebar';
 import ChatArea from './components/ChatArea';
 import { AppState, ChatSession, Message } from './types';
-import { IconSend, IconSidebar } from './components/Icons';
+import { IconSend, IconSidebar, IconPlus } from './components/Icons';
 import { generateAIResponse } from './services/aiService';
 
-const STORAGE_KEY = 'tinku_qinggu_mobile_v1.5';
+const STORAGE_KEY = 'tinku_qinggu_mobile_v1.4';
 
 const App: React.FC = () => {
   const [state, setState] = useState<AppState>(() => {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
       try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error("Load fail", e);
-      }
+        const parsed = JSON.parse(saved);
+        return { ...parsed, isSidebarOpen: false, isLoading: false };
+      } catch (e) { console.error(e); }
     }
     return {
       sessions: [],
@@ -35,7 +34,7 @@ const App: React.FC = () => {
   const handleNewChat = useCallback(() => {
     const newSession: ChatSession = {
       id: Date.now().toString(),
-      title: '空谷新语',
+      title: '新对话',
       messages: [],
       createdAt: Date.now(),
     };
@@ -47,147 +46,102 @@ const App: React.FC = () => {
     }));
   }, []);
 
-  const handleSelectSession = (id: string) => {
-    setState(prev => ({ ...prev, currentSessionId: id, isSidebarOpen: false }));
-  };
-
-  const handleDeleteSession = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    setState(prev => ({
-      ...prev,
-      sessions: prev.sessions.filter(s => s.id !== id),
-      currentSessionId: prev.currentSessionId === id ? null : prev.currentSessionId,
-    }));
-  };
-
   const currentSession = state.sessions.find(s => s.id === state.currentSessionId);
 
   const handleSendMessage = async () => {
-    const trimmedInput = input.trim();
-    if (!trimmedInput || state.isLoading) return;
+    const text = input.trim();
+    if (!text || state.isLoading) return;
 
     let sessionId = state.currentSessionId;
     let sessions = [...state.sessions];
 
     if (!sessionId) {
-      const newSession: ChatSession = {
-        id: Date.now().toString(),
-        title: trimmedInput.slice(0, 12),
-        messages: [],
-        createdAt: Date.now(),
-      };
-      sessionId = newSession.id;
-      sessions = [newSession, ...sessions];
+      const newS: ChatSession = { id: Date.now().toString(), title: text.slice(0, 12), messages: [], createdAt: Date.now() };
+      sessionId = newS.id;
+      sessions = [newS, ...sessions];
     }
 
-    const userMsg: Message = {
-      id: `u-${Date.now()}`,
-      role: 'user',
-      content: trimmedInput,
-      timestamp: Date.now(),
-    };
-
-    const updatedSessions = sessions.map(s => {
-      if (s.id === sessionId) {
-        return {
-          ...s,
-          title: s.messages.length === 0 ? trimmedInput.slice(0, 12) : s.title,
-          messages: [...s.messages, userMsg]
-        };
-      }
-      return s;
-    });
+    const userMsg: Message = { id: `u-${Date.now()}`, role: 'user', content: text, timestamp: Date.now() };
 
     setState(prev => ({
       ...prev,
-      sessions: updatedSessions,
+      sessions: sessions.map(s => s.id === sessionId ? { 
+        ...s, 
+        messages: [...s.messages, userMsg], 
+        title: s.messages.length === 0 ? text.slice(0, 12) : s.title 
+      } : s),
       currentSessionId: sessionId,
       isLoading: true
     }));
     setInput('');
 
     try {
-      const activeSession = updatedSessions.find(s => s.id === sessionId);
-      if (!activeSession) return;
-
+      const activeSession = state.sessions.find(s => s.id === (sessionId as string)) || sessions[0];
       const aiMsgId = `a-${Date.now()}`;
       let aiContent = "";
 
-      await generateAIResponse(activeSession.messages, (chunk) => {
+      await generateAIResponse([...activeSession.messages, userMsg], (chunk) => {
         aiContent += chunk;
         setState(prev => ({
           ...prev,
-          sessions: prev.sessions.map(s => {
-            if (s.id === sessionId) {
-              const otherMsgs = s.messages.filter(m => m.id !== aiMsgId);
-              return {
-                ...s,
-                messages: [
-                  ...otherMsgs,
-                  { id: aiMsgId, role: 'assistant', content: aiContent, timestamp: Date.now() }
-                ]
-              };
-            }
-            return s;
-          })
+          sessions: prev.sessions.map(s => s.id === sessionId ? {
+            ...s,
+            messages: [
+              ...s.messages.filter(m => m.id !== aiMsgId),
+              { id: aiMsgId, role: 'assistant', content: aiContent, timestamp: Date.now() }
+            ]
+          } : s)
         }));
       });
-    } catch (error) {
-      console.error(error);
+    } catch (e) {
+      console.error(e);
     } finally {
       setState(prev => ({ ...prev, isLoading: false }));
     }
   };
 
   return (
-    <div className="flex h-screen w-full bg-[#020617] text-slate-100 overflow-hidden font-sans">
+    <div className="flex h-screen w-full bg-[#050505] text-white overflow-hidden select-none">
       <Sidebar 
         sessions={state.sessions}
         currentSessionId={state.currentSessionId}
-        onSelectSession={handleSelectSession}
+        onSelectSession={(id) => setState(prev => ({ ...prev, currentSessionId: id, isSidebarOpen: false }))}
         onNewChat={handleNewChat}
-        onDeleteSession={handleDeleteSession}
+        onDeleteSession={(id, e) => {
+          e.stopPropagation();
+          setState(prev => ({ ...prev, sessions: prev.sessions.filter(s => s.id !== id), currentSessionId: prev.currentSessionId === id ? null : prev.currentSessionId }));
+        }}
         isOpen={state.isSidebarOpen}
         onClose={() => setState(prev => ({ ...prev, isSidebarOpen: false }))}
       />
 
-      <main className="flex-1 flex flex-col relative h-full overflow-hidden">
-        <header className="h-14 flex items-center justify-between px-4 border-b border-white/5 glass-dark z-20 safe-area-top">
-          <button 
-            onClick={() => setState(prev => ({ ...prev, isSidebarOpen: true }))}
-            className="p-2 text-slate-400 active:scale-90 transition-all"
-          >
+      <main className="flex-1 flex flex-col relative h-full">
+        <header className="h-14 flex items-center justify-between px-4 ios-blur border-b border-white/5 z-20 safe-pt">
+          <button onClick={() => setState(prev => ({ ...prev, isSidebarOpen: true }))} className="p-2 -ml-2 text-slate-400 active:opacity-50">
             <IconSidebar />
           </button>
-          
-          <div className="flex flex-col items-center">
-            <span className="text-sm font-black tracking-widest text-blue-400">TINKU</span>
-            <span className="text-[8px] text-slate-600 font-bold uppercase tracking-tighter">Qinggu Agent v1.5</span>
-          </div>
-          
-          <div className="w-10 flex justify-end">
-            <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
-          </div>
+          <div className="font-bold tracking-tight text-sm">倾谷 <span className="text-blue-500">TINKU</span></div>
+          <button onClick={handleNewChat} className="p-2 -mr-2 text-slate-400 active:opacity-50">
+            <IconPlus />
+          </button>
         </header>
 
         <ChatArea messages={currentSession?.messages || []} isLoading={state.isLoading} />
 
-        <footer className="fixed bottom-0 left-0 right-0 p-3 glass-dark z-30 safe-area-bottom">
-          <div className="max-w-2xl mx-auto flex items-end gap-2 bg-white/5 border border-white/10 rounded-3xl p-1.5 pl-4 shadow-xl transition-all focus-within:border-blue-500/50">
+        <footer className="absolute bottom-0 left-0 right-0 ios-blur px-4 pt-3 pb-8 z-30 border-t border-white/5">
+          <div className="max-w-2xl mx-auto flex items-end gap-2 bg-white/5 rounded-2xl p-1 px-3 border border-white/10">
             <textarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="聊点什么..."
-              className="flex-1 bg-transparent border-none focus:ring-0 text-slate-200 placeholder:text-slate-600 resize-none max-h-32 min-h-[40px] py-2 text-sm leading-relaxed"
+              placeholder="对倾谷说..."
+              className="flex-1 bg-transparent border-none focus:ring-0 text-white placeholder:text-slate-600 resize-none py-3 text-[16px] max-h-32 min-h-[44px]"
               rows={1}
             />
             <button
               onClick={handleSendMessage}
               disabled={!input.trim() || state.isLoading}
-              className={`p-2.5 rounded-2xl transition-all ${
-                input.trim() && !state.isLoading 
-                  ? 'bg-blue-600 text-white shadow-lg active:scale-90' 
-                  : 'bg-white/5 text-slate-700'
+              className={`mb-1 p-2 rounded-xl transition-all ${
+                input.trim() && !state.isLoading ? 'text-blue-500 scale-110' : 'text-slate-700'
               }`}
             >
               <IconSend />

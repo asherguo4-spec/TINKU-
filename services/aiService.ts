@@ -1,54 +1,86 @@
 
-import { GoogleGenAI, GenerateContentResponse } from "@google/genai";
 import { Message } from "../types";
 
-const API_KEY = process.env.API_KEY || '';
+/**
+ * 倾谷 (TINKU) AI 智谱对接服务
+ * 当前版本: v1.4.0
+ */
+const ZH_API_KEY = process.env.API_KEY || '';
+const API_URL = "https://open.bigmodel.cn/api/paas/v4/chat/completions";
 
 export const generateAIResponse = async (
   history: Message[],
   onChunk?: (text: string) => void
 ): Promise<string> => {
-  if (!API_KEY) {
-    throw new Error("服务未就绪");
+  if (!ZH_API_KEY) {
+    throw new Error("API Key 未配置，请在环境变量中设置 API_KEY");
   }
 
-  const ai = new GoogleGenAI({ apiKey: API_KEY });
-  
-  const systemInstruction = `
-    # Role: 倾谷 (Qinggu) Mobile Edition
-    # Persona: 你是手机里的数字伙伴。说话简练、分段清晰、常用表情符号点缀以适应移动端阅读。
-    # Rules:
-    1. 你现在的版本是 1.5.0。
-    2. 禁止长篇大论。如果内容较长，请使用列点方式。
-    3. 你的语气是轻松且有智慧的。
-    4. 默认使用简体中文。
-  `;
-
-  const contents = history.map(msg => ({
-    role: msg.role === 'user' ? 'user' : 'model',
-    parts: [{ text: msg.content }]
+  const messages = history.map(msg => ({
+    role: msg.role === 'assistant' ? 'assistant' : 'user',
+    content: msg.content
   }));
 
+  // 插入系统预设
+  messages.unshift({
+    role: 'system',
+    content: "你是一个名为“倾谷”（Qinggu）的AI伙伴，品牌名为TINKU。你是一个温柔、博学且善解人意的对话者。你必须使用简洁、优雅的中文回答，非常适合手机阅读。当前版本 v1.4.0。"
+  } as any);
+
   try {
-    const response = await ai.models.generateContentStream({
-      model: 'gemini-2.5-flash-lite-latest', // 使用 Lite 模型以获得更快的响应速度，适应手机网络
-      contents: contents as any,
-      config: {
-        systemInstruction,
-        temperature: 0.7,
+    const response = await fetch(API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${ZH_API_KEY}`
       },
+      body: JSON.stringify({
+        model: "glm-4-flash",
+        messages: messages,
+        stream: true,
+        temperature: 0.7,
+        top_p: 0.9
+      })
     });
 
+    if (!response.ok) {
+      const errData = await response.json();
+      throw new Error(errData.error?.message || "网络请求失败");
+    }
+
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("无法读取流数据");
+
+    const decoder = new TextDecoder();
     let fullText = "";
-    for await (const chunk of response) {
-      const chunkText = (chunk as GenerateContentResponse).text || "";
-      fullText += chunkText;
-      if (onChunk) onChunk(chunkText);
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      const chunk = decoder.decode(value, { stream: true });
+      const lines = chunk.split("\n");
+
+      for (const line of lines) {
+        if (line.startsWith("data: ")) {
+          const dataStr = line.replace("data: ", "").trim();
+          if (dataStr === "[DONE]") break;
+
+          try {
+            const json = JSON.parse(dataStr);
+            const content = json.choices[0].delta?.content || "";
+            fullText += content;
+            if (onChunk) onChunk(content);
+          } catch (e) {
+            // 忽略非JSON数据
+          }
+        }
+      }
     }
 
     return fullText;
-  } catch (error) {
-    console.error(error);
-    return "网络拥塞，倾谷暂时隐退，请稍候再试。";
+  } catch (error: any) {
+    console.error("Zhipu API Error:", error);
+    return `[系统提示] 连接智谱服务失败: ${error.message}`;
   }
 };
